@@ -11,7 +11,6 @@ from src.config import (
     EMBEDDING_MODEL,
 )
 
-
 def get_embeddings() -> HuggingFaceEmbeddings:
     """Load the local Hugging Face embedding model.
 

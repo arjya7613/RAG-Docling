@@ -29,7 +29,7 @@ from src.config import (
     GOOGLE_API_KEY,
     LLM_MODEL,
     QA_PROMPT_PATH,
-)
+) 
 from src.retriever import build_reranking_retriever
 
 

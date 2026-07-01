@@ -8,7 +8,7 @@ from typing import Iterable, List
 
 from langchain_core.documents import Document
 
-
+ 
 # Section headings that carry no useful locating information.
 _GENERIC_SECTIONS = {
     "untitled section",

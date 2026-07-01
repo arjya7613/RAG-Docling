@@ -12,7 +12,7 @@ from src.citations import (
 def _doc(**metadata) -> Document:
     return Document(page_content="x", metadata=metadata)
 
-
+ 
 def test_clean_section_strips_markdown_and_whitespace():
     assert clean_section_for_citation("  ## True Cost Accounting  ") == "True Cost Accounting"
     assert clean_section_for_citation("") == ""

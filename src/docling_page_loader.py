@@ -10,7 +10,7 @@ from docling.document_converter import DocumentConverter, PdfFormatOption
 
 from src.config import DOCLING_MODELS_PATH, PDF_DIR
 
-
+ 
 def extract_year_from_filename(filename: str) -> str:
     match = re.search(r"(20\d{2})", filename)
     return match.group(1) if match else "unknown"

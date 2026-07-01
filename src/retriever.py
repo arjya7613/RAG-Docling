@@ -13,7 +13,7 @@ def build_reranking_retriever(vectorstore=None) -> BaseRetriever:
     """Build FAISS MMR retriever + CrossEncoder reranker."""
 
     vectorstore = vectorstore or load_docling_faiss_index()
-
+ 
     base_retriever = vectorstore.as_retriever(
         search_type="mmr",
         search_kwargs={
