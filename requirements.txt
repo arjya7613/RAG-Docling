@@ -19,6 +19,7 @@ google-generativeai
 faiss-cpu
 sentence-transformers
 torch
+rank-bm25
 
 # --- Testing ---
 pytest
@@ -29,3 +30,5 @@ pymupdf
 pdfplumber
 pandas
 # docling   # uncomment to rebuild the Docling index with build_docling_faiss_index.py
+
+docling

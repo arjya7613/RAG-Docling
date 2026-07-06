@@ -1,13 +1,4 @@
-"""Conversational RAG service built from native LangChain primitives.
-
-This module wires together:
-
-- Retriever: reranking retriever from src.retriever
-- Chains: create_history_aware_retriever + create_stuff_documents_chain
-- Memory: RunnableWithMessageHistory backed by per-session ChatMessageHistory
-
-The public surface is RAGService.answer() / RAGService.stream().
-"""
+"""Conversational RAG service using hybrid parent-child retrieval."""
 
 from __future__ import annotations
 
@@ -29,16 +20,24 @@ from src.config import (
     GOOGLE_API_KEY,
     LLM_MODEL,
     QA_PROMPT_PATH,
-) 
+)
 from src.retriever import build_reranking_retriever
 
 
 def _load_prompt_text(path: str) -> str:
+    """
+    Loads prompt text from a file.
+    """
+
     with open(path, "r", encoding="utf-8") as file:
         return file.read().strip()
 
 
 def _build_llm() -> ChatGoogleGenerativeAI:
+    """
+    Builds Gemini LLM for reformulation and answer generation.
+    """
+
     if not GOOGLE_API_KEY:
         raise ValueError("GOOGLE_API_KEY not found. Please set it in your .env file.")
 
@@ -49,11 +48,81 @@ def _build_llm() -> ChatGoogleGenerativeAI:
     )
 
 
-class RAGService:
-    """Stateful conversational RAG service.
+def format_retrieved_chunks(documents: List[Document]) -> List[Dict[str, Any]]:
+    """
+    Converts retrieved parent documents into readable chunk details.
+    """
 
-    One instance is created per process and reused across requests.
-    Conversation state is isolated per session_id using message history.
+    retrieved_chunks: List[Dict[str, Any]] = []
+
+    for index, doc in enumerate(documents, start=1):
+        metadata = doc.metadata or {}
+
+        source = (
+            metadata.get("source")
+            or metadata.get("file_name")
+            or metadata.get("filename")
+            or metadata.get("document_name")
+            or "Unknown source"
+        )
+
+        page = (
+            metadata.get("page")
+            or metadata.get("page_number")
+            or metadata.get("page_label")
+            or "Unknown page"
+        )
+
+        content_type = metadata.get("content_type", "text")
+
+        retrieved_chunks.append(
+            {
+                "chunk_id": index,
+                "source": source,
+                "page": page,
+                "content_type": content_type,
+                "rerank_rank": metadata.get("rerank_rank"),
+                "rerank_score": metadata.get("rerank_score"),
+                "chunk_text": doc.page_content,
+                "metadata": metadata,
+            }
+        )
+
+    return retrieved_chunks
+
+
+def format_retrieved_chunks_as_text(documents: List[Document]) -> str:
+    """
+    Converts retrieved parent chunks into copy-paste friendly text.
+    """
+
+    chunks = format_retrieved_chunks(documents)
+
+    formatted_parts: List[str] = []
+
+    for chunk in chunks:
+        formatted_parts.append(
+            f"""Chunk {chunk["chunk_id"]}:
+Source: {chunk["source"]}
+Page: {chunk["page"]}
+Content Type: {chunk["content_type"]}
+Rerank Rank: {chunk["rerank_rank"]}
+Rerank Score: {chunk["rerank_score"]}
+Retrieved Text:
+{chunk["chunk_text"]}"""
+        )
+
+    return "\n\n".join(formatted_parts)
+
+
+class RAGService:
+    """
+    Stateful conversational RAG service.
+
+    Uses:
+    - history-aware reformulation
+    - hybrid parent-child retrieval
+    - grounded Gemini answer generation
     """
 
     def __init__(self) -> None:
@@ -62,9 +131,6 @@ class RAGService:
         llm = _build_llm()
         retriever = build_reranking_retriever()
 
-        # --------------------------------------------------
-        # Chain 1: History-aware retriever
-        # --------------------------------------------------
         contextualize_prompt = ChatPromptTemplate.from_messages(
             [
                 ("system", _load_prompt_text(CONTEXTUALIZE_PROMPT_PATH)),
@@ -79,9 +145,6 @@ class RAGService:
             contextualize_prompt,
         )
 
-        # --------------------------------------------------
-        # Chain 2: Grounded answer generation
-        # --------------------------------------------------
         qa_prompt = ChatPromptTemplate.from_messages(
             [
                 ("system", _load_prompt_text(QA_PROMPT_PATH)),
@@ -95,17 +158,11 @@ class RAGService:
             qa_prompt,
         )
 
-        # --------------------------------------------------
-        # Chain 3: Retrieval + answer generation
-        # --------------------------------------------------
         rag_chain = create_retrieval_chain(
             history_aware_retriever,
             question_answer_chain,
         )
 
-        # --------------------------------------------------
-        # Memory: per-session chat history
-        # --------------------------------------------------
         self._conversational_chain = RunnableWithMessageHistory(
             rag_chain,
             self._get_session_history,
@@ -114,24 +171,27 @@ class RAGService:
             output_messages_key="answer",
         )
 
-    # --------------------------------------------------
-    # Memory helpers
-    # --------------------------------------------------
     def _get_session_history(self, session_id: str) -> BaseChatMessageHistory:
+        """
+        Gets or creates chat history for one session.
+        """
+
         if session_id not in self._store:
             self._store[session_id] = ChatMessageHistory()
 
         return self._store[session_id]
 
     def reset_session(self, session_id: str) -> None:
-        """Clear all chat history for a given session."""
+        """
+        Clears chat history for one session.
+        """
+
         self._store.pop(session_id, None)
 
-    # --------------------------------------------------
-    # Public methods
-    # --------------------------------------------------
     def answer(self, question: str, session_id: str) -> Dict[str, Any]:
-        """Answer a question within a conversation."""
+        """
+        Non-streaming answer method.
+        """
 
         result = self._conversational_chain.invoke(
             {"input": question},
@@ -140,14 +200,21 @@ class RAGService:
 
         documents: List[Document] = result.get("context", [])
 
+        retrieved_chunks = format_retrieved_chunks(documents)
+        retrieved_chunks_text = format_retrieved_chunks_as_text(documents)
+
         return {
             "answer": result.get("answer", ""),
             "citations": format_citations(documents, question),
+            "retrieved_chunks": retrieved_chunks,
+            "retrieved_chunks_text": retrieved_chunks_text,
             "source_documents": documents,
         }
 
     def stream(self, question: str, session_id: str) -> Iterator[Dict[str, Any]]:
-        """Stream the answer and intermediate chain outputs."""
+        """
+        Streaming answer method.
+        """
 
         for chunk in self._conversational_chain.stream(
             {"input": question},

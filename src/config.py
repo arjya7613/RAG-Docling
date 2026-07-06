@@ -2,16 +2,26 @@
 
 import os
 from pathlib import Path
-
 from dotenv import load_dotenv
 
 load_dotenv()
 
- 
 # --------------------------------------------------
 # Base Directory
 # --------------------------------------------------
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+def _resolve_path(path_value: str) -> str:
+    """
+    Converts relative paths from .env into absolute paths.
+    """
+    path = Path(path_value)
+
+    if path.is_absolute():
+        return str(path)
+
+    return str(BASE_DIR / path)
 
 
 # --------------------------------------------------
@@ -23,55 +33,64 @@ GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY")
 # --------------------------------------------------
 # Paths
 # --------------------------------------------------
-PDF_DIR = os.getenv(
-    "PDF_DIR",
-    str(BASE_DIR / "data" / "pdfs")
+PDF_DIR = _resolve_path(
+    os.getenv("PDF_DIR", "data/pdfs")
 )
 
-DOCLING_VECTORSTORE_DIR = os.getenv(
-    "DOCLING_VECTORSTORE_DIR",
-    str(BASE_DIR / "vectorstore" / "faiss_docling_index")
+DOCLING_VECTORSTORE_DIR = _resolve_path(
+    os.getenv("DOCLING_VECTORSTORE_DIR", "vectorstore/faiss_child_index")
 )
 
-DOCLING_MODELS_PATH = os.getenv(
-    "DOCLING_MODELS_PATH",
-    str(BASE_DIR / "docling_models")
+PARENT_DOCSTORE_PATH = _resolve_path(
+    os.getenv("PARENT_DOCSTORE_PATH", "vectorstore/parent_documents.pkl")
+)
+
+CHILD_DOCSTORE_PATH = _resolve_path(
+    os.getenv("CHILD_DOCSTORE_PATH", "vectorstore/child_documents.pkl")
+)
+
+BM25_RETRIEVER_PATH = _resolve_path(
+    os.getenv("BM25_RETRIEVER_PATH", "vectorstore/bm25_retriever.pkl")
+)
+
+DOCLING_MODELS_PATH = _resolve_path(
+    os.getenv("DOCLING_MODELS_PATH", "docling_models")
 )
 
 
 # --------------------------------------------------
 # Local Models
 # --------------------------------------------------
-EMBEDDING_MODEL = os.getenv(
-    "EMBEDDING_MODEL",
-    str(BASE_DIR / "hugging_face_model" / "all-MiniLM-L6-v2")
+EMBEDDING_MODEL = _resolve_path(
+    os.getenv("EMBEDDING_MODEL", "hugging_face_model/all-MiniLM-L6-v2")
 )
 
-RERANKER_MODEL = os.getenv(
-    "RERANKER_MODEL",
-    str(BASE_DIR / "hugging_face_model" / "ms-marco-MiniLM-L12-v2")
+RERANKER_MODEL = _resolve_path(
+    os.getenv("RERANKER_MODEL", "hugging_face_model/ms-marco-MiniLM-L12-v2")
 )
 
-LLM_MODEL = os.getenv(
-    "LLM_MODEL",
-    "gemini-1.5-flash"
-)
+LLM_MODEL = os.getenv("LLM_MODEL", "gemini-1.5-flash")
 
 EMBEDDING_DEVICE = os.getenv("EMBEDDING_DEVICE", "cpu")
 
 
 # --------------------------------------------------
-# Chunking
+# Parent-Child Chunking
 # --------------------------------------------------
-CHUNK_SIZE = int(os.getenv("CHUNK_SIZE", "1000"))
-CHUNK_OVERLAP = int(os.getenv("CHUNK_OVERLAP", "200"))
+PARENT_CHUNK_SIZE = int(os.getenv("PARENT_CHUNK_SIZE", "2600"))
+PARENT_CHUNK_OVERLAP = int(os.getenv("PARENT_CHUNK_OVERLAP", "300"))
+
+CHILD_CHUNK_SIZE = int(os.getenv("CHILD_CHUNK_SIZE", "750"))
+CHILD_CHUNK_OVERLAP = int(os.getenv("CHILD_CHUNK_OVERLAP", "120"))
 
 
 # --------------------------------------------------
 # Retrieval / Reranking
 # --------------------------------------------------
-RETRIEVER_K = int(os.getenv("RETRIEVER_K", "8"))
-RERANK_TOP_K = int(os.getenv("RERANK_TOP_K", "3"))
+DENSE_RETRIEVER_K = int(os.getenv("DENSE_RETRIEVER_K", "12"))
+BM25_RETRIEVER_K = int(os.getenv("BM25_RETRIEVER_K", "12"))
+HYBRID_TOP_K = int(os.getenv("HYBRID_TOP_K", "18"))
+RERANK_TOP_K = int(os.getenv("RERANK_TOP_K", "5"))
 
 
 # --------------------------------------------------
@@ -84,14 +103,12 @@ ANSWER_TEMPERATURE = float(os.getenv("ANSWER_TEMPERATURE", "0.2"))
 # --------------------------------------------------
 # Prompts
 # --------------------------------------------------
-QA_PROMPT_PATH = os.getenv(
-    "QA_PROMPT_PATH",
-    str(BASE_DIR / "prompts" / "qa_prompt.txt")
+QA_PROMPT_PATH = _resolve_path(
+    os.getenv("QA_PROMPT_PATH", "prompts/qa_prompt.txt")
 )
 
-CONTEXTUALIZE_PROMPT_PATH = os.getenv(
-    "CONTEXTUALIZE_PROMPT_PATH",
-    str(BASE_DIR / "prompts" / "contextualize_prompt.txt")
+CONTEXTUALIZE_PROMPT_PATH = _resolve_path(
+    os.getenv("CONTEXTUALIZE_PROMPT_PATH", "prompts/contextualize_prompt.txt")
 )
 
 
@@ -99,7 +116,9 @@ CONTEXTUALIZE_PROMPT_PATH = os.getenv(
 # Runtime Validation
 # --------------------------------------------------
 def validate_runtime_config() -> None:
-    """Validate required runtime configuration."""
+    """
+    Validate required runtime configuration before launching the Streamlit app.
+    """
 
     if not GOOGLE_API_KEY:
         raise ValueError(
@@ -113,7 +132,25 @@ def validate_runtime_config() -> None:
 
     if not os.path.exists(DOCLING_VECTORSTORE_DIR):
         raise FileNotFoundError(
-            f"FAISS index not found at: {DOCLING_VECTORSTORE_DIR}. "
+            f"FAISS child index not found at: {DOCLING_VECTORSTORE_DIR}. "
+            "Run build_docling_faiss_index.py first."
+        )
+
+    if not os.path.exists(PARENT_DOCSTORE_PATH):
+        raise FileNotFoundError(
+            f"Parent docstore not found at: {PARENT_DOCSTORE_PATH}. "
+            "Run build_docling_faiss_index.py first."
+        )
+
+    if not os.path.exists(CHILD_DOCSTORE_PATH):
+        raise FileNotFoundError(
+            f"Child docstore not found at: {CHILD_DOCSTORE_PATH}. "
+            "Run build_docling_faiss_index.py first."
+        )
+
+    if not os.path.exists(BM25_RETRIEVER_PATH):
+        raise FileNotFoundError(
+            f"BM25 retriever not found at: {BM25_RETRIEVER_PATH}. "
             "Run build_docling_faiss_index.py first."
         )
 
@@ -127,7 +164,12 @@ def validate_runtime_config() -> None:
             f"Reranker model not found at: {RERANKER_MODEL}"
         )
 
-    if not os.path.exists(DOCLING_MODELS_PATH):
+    if not os.path.exists(QA_PROMPT_PATH):
         raise FileNotFoundError(
-            f"Docling models not found at: {DOCLING_MODELS_PATH}"
+            f"QA prompt file not found at: {QA_PROMPT_PATH}"
+        )
+
+    if not os.path.exists(CONTEXTUALIZE_PROMPT_PATH):
+        raise FileNotFoundError(
+            f"Contextualize prompt file not found at: {CONTEXTUALIZE_PROMPT_PATH}"
         )

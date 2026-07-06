@@ -1,15 +1,9 @@
-"""Citation formatting for retrieved Docling chunks.
-
-This module works only on LangChain Document objects.
-It does not load models, vector stores, or external dependencies.
-"""
+"""Citation formatting for retrieved Docling chunks."""
 
 from typing import Iterable, List
-
 from langchain_core.documents import Document
 
- 
-# Section headings that carry no useful locating information.
+
 _GENERIC_SECTIONS = {
     "untitled section",
     "the state of food and agriculture 2021 in brief",
@@ -23,7 +17,9 @@ _GENERIC_SECTIONS = {
 
 
 def clean_section_for_citation(section: str) -> str:
-    """Strip Markdown heading markers and surrounding whitespace."""
+    """
+    Strip Markdown heading markers and surrounding whitespace.
+    """
 
     if not section:
         return ""
@@ -32,7 +28,9 @@ def clean_section_for_citation(section: str) -> str:
 
 
 def is_generic_section(section: str) -> bool:
-    """Return True if a section heading is too generic for citation."""
+    """
+    Return True if a section heading is too generic for citation.
+    """
 
     if not section:
         return True
@@ -43,9 +41,11 @@ def is_generic_section(section: str) -> bool:
 
 
 def is_table_document(doc: Document) -> bool:
-    """Return True if a document looks like a table chunk."""
+    """
+    Return True if a document looks like a table chunk.
+    """
 
-    metadata = doc.metadata
+    metadata = doc.metadata or {}
 
     content_type = metadata.get("content_type", "").lower()
     section = metadata.get("section", "").lower()
@@ -64,32 +64,39 @@ def is_table_document(doc: Document) -> bool:
 
 
 def build_single_citation(doc: Document) -> str:
-    """Build one formatted citation string."""
+    """
+    Build one formatted citation string.
+    """
 
-    metadata = doc.metadata
+    metadata = doc.metadata or {}
 
     source = metadata.get("source", "Unknown source")
     page = metadata.get("page", "Unknown page")
-    section = metadata.get("section", "")
+
+    section = (
+        metadata.get("section_clean")
+        or metadata.get("section")
+        or ""
+    )
+
     table_title = metadata.get("table_title", "")
 
     cleaned_section = clean_section_for_citation(section)
     cleaned_table_title = clean_section_for_citation(table_title)
 
-    # Prefer table title if available.
     if cleaned_table_title:
-        return f"{source}, Page {page}, {cleaned_table_title}"
+        return f"{source}, Page {page}, Table: {cleaned_table_title}"
 
-    # Then prefer meaningful section.
-    if cleaned_section and not is_generic_section(section):
+    if cleaned_section and not is_generic_section(cleaned_section):
         return f"{source}, Page {page}, Section: {cleaned_section}"
 
-    # Fallback to page-only citation.
     return f"{source}, Page {page}"
 
 
-def format_citations(docs: Iterable[Document], question: str = "") -> List[str]:
-    """Build a clean, de-duplicated citation list from documents."""
+def format_citations(docs: Iterable[Document], question: str = "") -> List:
+    """
+    Build clean, de-duplicated citation list from documents.
+    """
 
     docs = list(docs)
 
@@ -106,11 +113,13 @@ def format_citations(docs: Iterable[Document], question: str = "") -> List[str]:
     filtered_docs = []
 
     for doc in docs:
+        metadata = doc.metadata or {}
+
         section = clean_section_for_citation(
-            doc.metadata.get("section", "")
+            metadata.get("section", "")
         ).lower()
 
-        content_type = doc.metadata.get("content_type", "").lower()
+        content_type = metadata.get("content_type", "").lower()
 
         is_figure = (
             "figure" in section
@@ -130,25 +139,24 @@ def format_citations(docs: Iterable[Document], question: str = "") -> List[str]:
     citation_map = {}
 
     for doc in filtered_docs:
-        metadata = doc.metadata
+        metadata = doc.metadata or {}
 
         source = metadata.get("source", "Unknown source")
         page = metadata.get("page", "Unknown page")
-        section = metadata.get("")
+        section = metadata.get("section_clean") or metadata.get("section", "")
         table_title = metadata.get("table_title", "")
         content_type = metadata.get("content_type", "")
 
         cleaned_section = clean_section_for_citation(section)
         cleaned_table_title = clean_section_for_citation(table_title)
 
-        key = f"{source}_page_{page}_{cleaned_table_title or cleaned_section}_{content_type}"
+        key = (
+            f"{source}_page_{page}_"
+            f"{cleaned_table_title or cleaned_section}_"
+            f"{content_type}"
+        )
 
-        if cleaned_table_title:
-            citation = f"{source}, Page {page}, {cleaned_table_title}"
-        elif cleaned_section and not is_generic_section(section):
-            citation = f"{source}, Page {page}, Section: {cleaned_section}"
-        else:
-            citation = f"{source}, Page {page}"
+        citation = build_single_citation(doc)
 
         citation_map.setdefault(key, citation)
 

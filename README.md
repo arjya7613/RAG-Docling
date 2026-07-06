@@ -103,3 +103,39 @@ pytest tests/test_rag_integration.py    # integration (needs GOOGLE_API_KEY + in
 All tunables live in `src/config.py` and are overridable via environment
 variables — see `.env.example` for the full list (retrieval depth, rerank
 top-k, temperature, history window, log level, model paths).
+
+
+RAG-advanced/
+│
+├── app.py
+├── build_docling_faiss_index.py
+├── requirements.txt
+├── .env
+│
+├── prompts/
+│   ├── contextualize_prompt.txt
+│   └── qa_prompt.txt
+│
+├── scripts/
+│   ├── check_index.py
+│   └── debug_retrieval.py
+│
+├── src/
+│   ├── __init__.py
+│   ├── config.py
+│   ├── citations.py
+│   ├── docling_page_loader.py
+│   ├── hybrid_chunker.py
+│   ├── vector_store.py
+│   ├── retriever.py
+│   └── rag_service.py
+│
+├── data/
+│   └── pdfs/
+│
+├── vectorstore/
+│
+├── docling_models/
+│
+└── hugging_face_model/
+`

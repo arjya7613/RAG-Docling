@@ -29,6 +29,7 @@ CONTENT_TYPE_LABELS = {
     "docling_text": "Text",
     "table": "Table",
     "text": "Text",
+    "unknown": "Unknown",
 }
 
 
@@ -294,6 +295,154 @@ def markdown_table_to_dataframe(text: str):
         return None
 
 
+def format_retrieved_chunks_from_docs(docs):
+    """
+    Converts retrieved LangChain Document objects into structured chunk dictionaries.
+
+    In the upgraded RAG pipeline, these are parent chunks returned after:
+    - FAISS dense retrieval
+    - BM25 sparse retrieval
+    - parent-child mapping
+    - cross-encoder reranking
+    """
+
+    retrieved_chunks = []
+
+    for index, doc in enumerate(docs, start=1):
+        metadata = doc.metadata or {}
+
+        source = (
+            metadata.get("source")
+            or metadata.get("file_name")
+            or metadata.get("filename")
+            or metadata.get("document_name")
+            or "Unknown source"
+        )
+
+        page = (
+            metadata.get("page")
+            or metadata.get("page_number")
+            or metadata.get("page_label")
+            or "Unknown page"
+        )
+
+        content_type = metadata.get("content_type", "text")
+        label = CONTENT_TYPE_LABELS.get(content_type, content_type)
+
+        retrieved_chunks.append(
+            {
+                "chunk_id": index,
+                "source": source,
+                "page": page,
+                "year": metadata.get("year", ""),
+                "section": metadata.get("section_clean") or metadata.get("section", ""),
+                "table_title": metadata.get("table_title", ""),
+                "content_type": content_type,
+                "label": label,
+                "parent_id": metadata.get("parent_id", ""),
+                "rerank_rank": metadata.get("rerank_rank", ""),
+                "rerank_score": metadata.get("rerank_score", ""),
+                "chunk_text": doc.page_content.strip(),
+                "metadata": metadata,
+            }
+        )
+
+    return retrieved_chunks
+
+
+def format_retrieved_chunks_as_text(retrieved_chunks):
+    """
+    Converts retrieved parent chunks into one copy-paste friendly text block.
+    """
+
+    formatted_parts = []
+
+    for chunk in retrieved_chunks:
+        table_title_text = ""
+
+        if chunk.get("table_title"):
+            table_title_text = f"Table Title: {chunk['table_title']}\n"
+
+        formatted_parts.append(
+            f"""Chunk {chunk["chunk_id"]}:
+Source: {chunk["source"]}
+Year: {chunk["year"]}
+Page: {chunk["page"]}
+Section: {chunk["section"]}
+{table_title_text}Content Type: {chunk["label"]}
+Rerank Rank: {chunk["rerank_rank"]}
+Rerank Score: {chunk["rerank_score"]}
+
+Retrieved Text:
+{chunk["chunk_text"]}"""
+        )
+
+    return "\n\n".join(formatted_parts)
+
+
+def render_retrieved_chunks(retrieved_chunks, retrieved_chunks_text=""):
+    """
+    Displays full retrieved chunks for debugging/evaluation.
+    """
+
+    if not retrieved_chunks:
+        return
+
+    with st.expander(f"🧩 Retrieved chunks ({len(retrieved_chunks)})", expanded=False):
+        st.markdown(
+            "These are the exact chunks retrieved by the retriever for this query. "
+            "Use these to fill the **Retrieved chunks** column in your evaluation sheet."
+        )
+
+        if retrieved_chunks_text:
+            st.markdown("**Copy-paste format for Excel:**")
+            st.text_area(
+                label="Retrieved chunks text",
+                value=retrieved_chunks_text,
+                height=260,
+                key=f"retrieved_chunks_text_{uuid.uuid4().hex}",
+            )
+
+        st.divider()
+
+        for chunk in retrieved_chunks:
+            st.markdown(f"### Chunk {chunk['chunk_id']}")
+            st.markdown(f"**Source:** `{chunk['source']}`")
+            st.markdown(f"**Year:** `{chunk.get('year', '')}`")
+            st.markdown(f"**Page:** `{chunk['page']}`")
+            st.markdown(f"**Section:** `{chunk.get('section', '')}`")
+            
+            if chunk.get("table_title"):
+                st.markdown(f"**Table Title:** `{chunk.get('table_title')}`")
+
+            st.markdown(f"**Content Type:** `{chunk['label']}`")
+
+            if chunk.get("rerank_rank") or chunk.get("rerank_score"):
+                st.markdown(
+                    f"**Rerank Rank:** `{chunk.get('rerank_rank', '')}`  "
+                    f"**Rerank Score:** `{chunk.get('rerank_score', '')}`"
+                )
+
+            content = chunk["chunk_text"]
+
+            if is_markdown_table(content):
+                dataframe = markdown_table_to_dataframe(content)
+
+                if dataframe is not None and not dataframe.empty:
+                    try:
+                        st.dataframe(
+                            dataframe,
+                            use_container_width=True,
+                            hide_index=True,
+                        )
+                    except Exception:
+                        st.code(preview_text(content, limit=2000), language="text")
+                else:
+                    st.code(preview_text(content, limit=2000), language="text")
+            else:
+                st.code(preview_text(content, limit=2000), language="text")
+
+
 def render_sources(docs, citations):
     if not docs:
         return
@@ -308,12 +457,13 @@ def render_sources(docs, citations):
         st.markdown("**Retrieved context preview**")
 
         for index, doc in enumerate(docs, start=1):
-            metadata = doc.metadata
+            metadata = doc.metadata or {}
 
             source = metadata.get("source", "Unknown source")
             page = metadata.get("page", "Unknown page")
             year = metadata.get("year", "")
-            section = metadata.get("section", "")
+            section = metadata.get("section_clean") or metadata.get("section", "")
+            table_title = metadata.get("table_title", "")
             content_type = metadata.get("content_type", "text")
             label = CONTENT_TYPE_LABELS.get(content_type, "Text")
 
@@ -328,6 +478,9 @@ def render_sources(docs, citations):
             if section and not is_generic_section(section):
                 st.caption(f"Section: {clean_section_for_citation(section)}")
 
+            if table_title:
+                st.caption(f"Table Title: {clean_section_for_citation(table_title)}")
+                
             content = doc.page_content.strip()
 
             if is_markdown_table(content):
@@ -427,6 +580,11 @@ for message in st.session_state.messages:
                 message.get("citations", []),
             )
 
+            render_retrieved_chunks(
+                message.get("retrieved_chunks", []),
+                message.get("retrieved_chunks_text", ""),
+            )
+
 
 # ==================================================
 # Chat Input
@@ -495,7 +653,11 @@ if user_question:
             docs = captured.get("docs", [])
             citations = safe_format_citations(docs, user_question)
 
+            retrieved_chunks = format_retrieved_chunks_from_docs(docs)
+            retrieved_chunks_text = format_retrieved_chunks_as_text(retrieved_chunks)
+
             render_sources(docs, citations)
+            render_retrieved_chunks(retrieved_chunks, retrieved_chunks_text)
 
             st.session_state.messages.append(
                 {
@@ -503,6 +665,8 @@ if user_question:
                     "content": answer,
                     "citations": citations,
                     "sources": docs,
+                    "retrieved_chunks": retrieved_chunks,
+                    "retrieved_chunks_text": retrieved_chunks_text,
                 }
             )
 
@@ -523,5 +687,7 @@ if user_question:
                     "content": error_message,
                     "citations": [],
                     "sources": [],
+                    "retrieved_chunks": [],
+                    "retrieved_chunks_text": "",
                 }
             )
